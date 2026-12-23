@@ -4,22 +4,17 @@
 
   // Tweak these
   const STRENGTH = 1.0;   // 0.5 = subtle, 1.4 = strong
-  const SPRING = 0.018;   // how quickly the head reacts
-  const DAMPING = 0.80;   // higher = more bounce (keep below 0.9)
+  const EASE = 0.08;      // lower = smoother and slower
 
   const VS = `attribute vec2 p; varying vec2 v;
     void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
   const FS = `precision highp float; varying vec2 v;
-    uniform sampler2D t; uniform vec2 look, eyes; uniform float breath;
-    float bump(vec2 u, vec2 c, vec2 r){ vec2 q=(u-c)/r; float k=max(0.0,1.0-dot(q,q)); return k*k; }
+    uniform sampler2D t; uniform vec2 look;
     vec2 offset(vec2 u){
       float w = 1.0 - smoothstep(.56, .73, u.y);        // head moves, shoulders don't
       vec2 q = (u - vec2(.51,.37)) / vec2(.30,.35);
       float d = max(0.0, 1.0 - dot(q,q));               // nose moves more than ears
       vec2 move = look * vec2(.014,.010) * w + look * vec2(.030,.022) * d * w;
-      move += look * vec2(.010,.007) * bump(u, vec2(.508,.42), vec2(.11,.09));   // nose
-      move += look * vec2(.004,.003) * bump(u, vec2(.51,.37), vec2(.26,.11));    // glasses
-      move.y += breath * (1.0 - smoothstep(.62,.92,u.y));
       float a = look.x * .035 * w;                      // slight tilt around the neck
       vec2 r = u - vec2(.51,.64);
       return move + vec2(-r.y, r.x) * a;
@@ -27,10 +22,6 @@
     void main(){
       vec2 s = v;
       for (int i=0;i<4;i++) s = v - offset(s);
-      // pupils slide inside the eyes
-      float l = 1.0 - smoothstep(.024, .046, length((s - vec2(.441,.365)) * vec2(1.0,1.15)));
-      float r = 1.0 - smoothstep(.024, .046, length((s - vec2(.581,.368)) * vec2(1.0,1.15)));
-      s -= eyes * (l + r);
       gl_FragColor = texture2D(t, s);
     }`;
 
@@ -64,13 +55,11 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const uLook = gl.getUniformLocation(prog, 'look');
-    const uEyes = gl.getUniformLocation(prog, 'eyes');
-    const uBreath = gl.getUniformLocation(prog, 'breath');
 
     img.after(canvas);
     img.style.visibility = 'hidden';                    // keeps the layout space
 
-    let tx = 0, ty = 0, x = 0, y = 0, vx = 0, vy = 0, ex = 0, ey = 0, last = 0, lag = 0;
+    let tx = 0, ty = 0, x = 0, y = 0;
     const clamp = n => Math.max(-1, Math.min(1, n));
     const aim = e => {
       const b = canvas.getBoundingClientRect();
@@ -84,7 +73,7 @@
     addEventListener('pointerup', e => { if (e.pointerType === 'touch') rest(); });
     addEventListener('pointercancel', rest);
 
-    (function frame(now = 0) {
+    (function frame() {
       requestAnimationFrame(frame);
       // follow the GSAP intro and parallax applied to the original image
       for (const k of ['transform', 'opacity', 'filter']) canvas.style[k] = img.style[k];
@@ -93,15 +82,7 @@
       const size = Math.min(img.naturalWidth, Math.round(img.clientWidth * Math.min(devicePixelRatio, 2)));
       if (!size) return;
       if (canvas.width !== size) { canvas.width = canvas.height = size; gl.viewport(0, 0, size, size); }
-      // fixed 60 steps a second, so fast screens behave the same
-      lag = Math.min(lag + now - last, 100); last = now;
-      for (; lag >= 16.7; lag -= 16.7) {
-        vx = (vx + (tx - x) * SPRING) * DAMPING; x += vx;
-        vy = (vy + (ty - y) * SPRING) * DAMPING; y += vy;
-        ex += (tx - ex) * .2; ey += (ty - ey) * .2;     // eyes lead the head
-      }
-      gl.uniform2f(uEyes, ex * .008, ey * .004);
-      gl.uniform1f(uBreath, Math.sin(now / 650) * .0025);
+      x += (tx - x) * EASE; y += (ty - y) * EASE;
       gl.uniform2f(uLook, x * STRENGTH, y * STRENGTH);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     })();
